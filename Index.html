@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Cloud Progress Notepad</title>
+<style>
+*{box-sizing:border-box;font-family:'Segoe UI',sans-serif}
+body{margin:0;padding:16px;background:#0f172a;color:#f8fafc;display:flex;justify-content:center;align-items:center;min-height:100vh}
+.card{width:100%;max-width:700px;background:#1e293b;border-radius:16px;padding:22px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.login-card{max-width:400px;text-align:center;padding:30px 22px}
+h1{margin:0 0 6px;font-size:22px}
+.sub{color:#94a3b8;font-size:14px;margin-bottom:20px}
+.top-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.badge{font-size:12px;color:#38bdf8;background:#0f172a;padding:5px 10px;border-radius:99px;display:inline-block}
+.actions{display:flex;gap:8px}
+.p-box{background:#0f172a;padding:12px 14px;border-radius:12px;margin-bottom:16px}
+.p-head{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;color:#94a3b8}
+.bar-bg{width:100%;height:10px;background:#334155;border-radius:99px;overflow:hidden}
+.bar-fill{height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#22c55e);transition:width .2s}
+.err{color:#f87171;font-size:13px;margin-top:10px}
+textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:14px;resize:vertical;outline:none}
+#bulkInput{height:85px;margin-bottom:8px}
+#freeNotes{height:120px}
+.btn-row{display:flex;gap:8px;justify-content:flex-end;margin-bottom:16px}
+button{padding:9px 14px;border:none;border-radius:9px;background:#38bdf8;color:#0f172a;font-weight:700;cursor:pointer;font-size:13px}
+.g-btn{width:100%;padding:12px;font-size:15px;background:#fff;color:#0f172a}
+.save-btn{background:#22c55e}
+.exit-btn{background:#ef4444;color:#fff}
+.clear-btn{background:#334155;color:#f8fafc}
+ul{list-style:none;padding:0;margin:0 0 18px}
+li{display:flex;align-items:center;justify-content:space-between;background:#0f172a;padding:10px 12px;border-radius:9px;margin-bottom:8px;gap:10px}
+.t-left{display:flex;align-items:flex-start;gap:10px;cursor:pointer;flex:1}
+.t-left input{margin-top:3px;transform:scale(1.15)}
+.done{text-decoration:line-through;color:#64748b}
+.del{background:transparent;color:#f87171;padding:2px 6px}
+label{display:block;font-size:13px;color:#94a3b8;margin-bottom:6px}
+.status{font-size:12px;color:#22c55e;margin-top:6px;text-align:right}
+.hidden{display:none}
+</style>
+</head>
+<body>
+
+<div class="card login-card" id="loginScreen">
+  <h1>Progress Notepad</h1>
+  <div class="sub">Sign in with Google to sync PC &amp; phone</div>
+  <button class="g-btn" id="googleBtn">Sign in with Google</button>
+  <div class="err" id="loginErr"></div>
+</div>
+
+<div class="card hidden" id="appScreen">
+  <div class="top-bar">
+    <div>
+      <h1>My Progress Notepad</h1>
+      <span class="badge" id="userEmail"></span>
+    </div>
+    <div class="actions">
+      <button class="save-btn" id="saveBtn">Save</button>
+      <button class="exit-btn" id="exitBtn">Exit</button>
+    </div>
+  </div>
+
+  <div class="p-box">
+    <div class="p-head"><span>Progress</span><span id="pText">0% (0/0)</span></div>
+    <div class="bar-bg"><div class="bar-fill" id="pBar"></div></div>
+  </div>
+
+  <textarea id="bulkInput" placeholder="Paste single or multi-line text / bullet lists here..."></textarea>
+  <div class="btn-row">
+    <button class="clear-btn" id="clearBtn">Clear Done</button>
+    <button id="addBtn">Add &amp; Auto-Arrange</button>
+  </div>
+
+  <ul id="taskList"></ul>
+
+  <label for="freeNotes">Scratchpad Notes</label>
+  <textarea id="freeNotes" placeholder="Extra notes..."></textarea>
+  <div class="status" id="status">Connected</div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://gstatic.com";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://gstatic.com";
+import { getFirestore, doc, setDoc, onSnapshot } from "https://gstatic.com";
+
+// PASTE YOUR FIREBASE CONFIG BELOW
+const firebaseConfig = {
+  apiKey: "PASTE_API_KEY",
+  authDomain: "PASTE_PROJECT_https://firebaseapp.com",
+  projectId: "PASTE_PROJECT_ID",
+  storageBucket: "PASTE_PROJECT_https://appspot.com",
+  messagingSenderId: "PASTE_SENDER_ID",
+  appId: "PASTE_APP_ID"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const provider = new GoogleAuthProvider();
+
+let user = null, tasks = [], unsub = null, timer = null;
+const notesEl = document.getElementById('freeNotes');
+const statusEl = document.getElementById('status');
+
+document.getElementById('googleBtn').onclick = async () => {
+  try { await signInWithPopup(auth, provider); }
+  catch (e) { document.getElementById('loginErr').textContent = e.message; }
+};
+
+document.getElementById('saveBtn').onclick = () => saveCloud('Saved at ');
+document.getElementById('exitBtn').onclick = async () => {
+  await saveCloud('Saved before exit at ');
+  if (unsub) unsub();
+  await signOut(auth);
+};
+
+onAuthStateChanged(auth, u => {
+  if (u) {
+    user = u;
+    document.getElementById('userEmail').textContent = u.email;
+    document.getElementById('loginScreen').classList.add('hidden');
+    document.getElementById('appScreen').classList.remove('hidden');
+    unsub = onSnapshot(doc(db, "notepads", u.uid), snap => {
+      if (snap.exists()) {
+        const d = snap.data();
+        tasks = d.tasks || [];
+        if (document.activeElement !== notesEl) notesEl.value = d.notes || '';
+      } else { tasks = []; notesEl.value = ''; }
+      render();
+      statusEl.textContent = 'Synced';
+    });
+  } else {
+    user = null;
+    document.getElementById('appScreen').classList.add('hidden');
+    document.getElementById('loginScreen').classList.remove('hidden');
+  }
+});
+
+async function saveCloud(msg = 'Synced at ') {
+  if (!user) return;
+  statusEl.textContent = 'Saving...';
+  try {
+    await setDoc(doc(db, "notepads", user.uid), {
+      email: user.email, tasks, notes: notesEl.value, updatedAt: Date.now()
+    });
+    statusEl.textContent = msg + new Date().toLocaleTimeString();
+  } catch (e) { statusEl.textContent = 'Error: ' + e.message; }
+}
+
+document.getElementById('addBtn').onclick = () => {
+  const inp = document.getElementById('bulkInput');
+  let added = 0;
+  inp.value.split(/\r?\n/).forEach(l => {
+    let clean = l.trim().replace(/^([-*•+]|\d+[.)]|\[[ xX]?\])\s+/, '').replace(/\*\*/g, '').trim();
+    if (clean) { tasks.push({ text: clean, done: false }); added++; }
+  });
+  if (added) { inp.value = ''; render(); saveCloud(); }
+};
+
+document.getElementById('clearBtn').onclick = () => {
+  tasks = tasks.filter(t => !t.done);
+  render(); saveCloud();
+};
+
+notesEl.oninput = () => {
+  statusEl.textContent = 'Typing...';
+  clearTimeout(timer);
+  timer = setTimeout(() => saveCloud(), 800);
+};
+
+function render() {
+  const list = document.getElementById('taskList');
+  list.innerHTML = '';
+  tasks.forEach((t, i) => {
+    const li = document.createElement('li');
+    const left = document.createElement('div');
+    left.className = 't-left';
+    left.onclick = () => { tasks[i].done = !tasks[i].done; render(); saveCloud(); };
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = t.done;
+    const sp = document.createElement('span');
+    sp.className = t.done ? 'done' : '';
+    sp.textContent = t.text;
+    left.append(cb, sp);
+    const del = document.createElement('button');
+    del.className = 'del'; del.textContent = '✕';
+    del.onclick = () => { tasks.splice(i, 1); render(); saveCloud(); };
+    li.append(left, del);
+    list.appendChild(li);
+  });
+  const done = tasks.filter(t => t.done).length, total = tasks.length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  document.getElementById('pBar').style.width = pct + '%';
+  document.getElementById('pText').textContent = `${pct}% (${done}/${total})`;
+}
+</script>
+</body>
+</html>
