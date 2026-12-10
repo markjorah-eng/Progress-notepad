@@ -186,17 +186,39 @@ function render() {
     const li = document.createElement('li');
     const left = document.createElement('div');
     left.className = 't-left';
-    left.onclick = () => { tasks[i].done = !tasks[i].done; render(); saveCloud(); };
+
     const cb = document.createElement('input');
     cb.type = 'checkbox'; cb.checked = t.done;
+    cb.onchange = () => { t.done = cb.checked; render(); saveCloud(); };
+
     const sp = document.createElement('span');
     sp.className = t.done ? 'done' : '';
+    sp.style.flex = '1';
     sp.textContent = t.text;
+    sp.onclick = () => {
+      const edited = prompt('Edit task:', t.text);
+      if (edited && edited.trim()) { t.text = edited.trim(); render(); saveCloud(); }
+    };
+
     left.append(cb, sp);
+
+    const btns = document.createElement('div');
+    btns.style.display = 'flex';
+    btns.style.gap = '4px';
+
+    if (i > 0) {
+      const up = document.createElement('button');
+      up.className = 'del'; up.style.color = '#38bdf8'; up.textContent = '↑';
+      up.onclick = () => { [tasks[i - 1], tasks[i]] = [tasks[i], tasks[i - 1]]; render(); saveCloud(); };
+      btns.appendChild(up);
+    }
+
     const del = document.createElement('button');
     del.className = 'del'; del.textContent = '✕';
     del.onclick = () => { tasks.splice(i, 1); render(); saveCloud(); };
-    li.append(left, del);
+    btns.appendChild(del);
+
+    li.append(left, btns);
     list.appendChild(li);
   });
   const done = tasks.filter(t => t.done).length, total = tasks.length;
